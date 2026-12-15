@@ -561,3 +561,8 @@ region_capture_ocr.py：输出框label绑定<MouseWheel>→on_wheel_image，e.de
 https://github.com/Lixianting0723/VideoScript （公开，MIT License）
 
 详见 [免责声明](DISCLAIMER.md)。
+
+### 修没跑完就提前done（2026-12-15 21:58）
+用户报：脚本突然显示done但没跑完。根因两处：①MAX_NO_FIND=3(详情页划到底阈值)被旧状态机_try_scroll_find/_scroll_for_more复用,主章节页画面连续3次不变就误判划到底→done;②scan_main的mi>=len(mains)直接done,而mains是启动时可见快照,下方未滚到的章节永不处理。
+修复：①加MAIN_MAX_NO_FIND=12,旧状态机划到底用它(详情页仍用MAX_NO_FIND=3不变);②scan_main的mi超出时改为下滑找更多章节(_try_scroll_find),由_resume的todo_mains分支重建列表继续,真滑到底才done。
+实测：可见章节处理完→scroll_find不done;滑到底12次才done;详情页3次点EXIT不变。全回归通过。

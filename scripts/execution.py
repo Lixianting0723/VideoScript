@@ -232,7 +232,8 @@ _AUTO = {
 }
 
 WAIT_FRAMES = 2             # 点击后等待的OCR帧数（约2×0.5s=1s）
-MAX_NO_FIND = 3             # 连续下滑3次仍无未学习项=划到底
+MAX_NO_FIND = 3             # 详情页(新状态机)划到底阈值：连续3次无未学习项
+MAIN_MAX_NO_FIND = 12       # 主章节列表(旧状态机)划到底阈值：次数放大,避免OCR抖动误判提前done
 LEARN_SCROLL_SEC = 1        # 详情页(新状态机)每次下滑后等待秒数
 MAIN_SCROLL_SEC = 1         # 主章节页(旧状态机)每次下滑后等待秒数
 VIDEO_TAIL_SEC = 5          # TYPE_3视频等完后的额外缓冲秒数(保守多等几秒)
@@ -403,10 +404,10 @@ def execute(detected):
     if phase == "scan_main":
         mains = _AUTO["mains"]
         if _AUTO["mi"] >= len(mains):
-            _AUTO["phase"] = "done"
-            _AUTO["learning"] = "red"
-            _alog("全部完成")
-            return "done"
+            # 当前可见主章节都处理完了，但下方可能还有未滚到的章节——先下滑找，别急着done
+            # 由 _resume_after_scroll 的 todo_mains 分支重建列表继续；真滑到底才 done
+            _AUTO["finding_more"] = False   # 明确：这次是找新主章节，允许重建列表
+            return _try_scroll_find(objs, "可见主章节处理完,下滑找更多")
         m = mains[_AUTO["mi"]]
         # 用当前画面同名主章节更新对象（拿到最新 triangle/dropdowns）
         m = _match_current(m, mains_now) or m
@@ -655,7 +656,7 @@ def _scroll_for_more(objs, reason):
     """
     # 用累计下滑次数判定(不靠画面指纹，主章节页底部微动会让指纹变化致计数归零)
     _AUTO["more_count"] += 1
-    if _AUTO["more_count"] >= MAX_NO_FIND:
+    if _AUTO["more_count"] >= MAIN_MAX_NO_FIND:
         # 连续下滑多次无新目标 = 这个主章节看完了 → 下一个主章节
         _AUTO["scroll_fp"] = None
         _AUTO["more_count"] = 0
@@ -684,7 +685,7 @@ def _try_scroll_find(objs, reason):
     else:
         _AUTO["no_find"] = 0
     _AUTO["scroll_fp"] = fp
-    if _AUTO["no_find"] >= MAX_NO_FIND:
+    if _AUTO["no_find"] >= MAIN_MAX_NO_FIND:
         _AUTO["phase"] = "done"
         _AUTO["learning"] = "red"
         _alog("划到底,停止")
