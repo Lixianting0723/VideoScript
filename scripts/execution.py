@@ -230,13 +230,15 @@ _AUTO = {
     "done_subs": [],        # 已展开处理过的子章节标题(避免又切回做完的子章节)
     "current_sub": None,    # 当前正在处理的子章节标题
     "mastered_subs": [],    # 已完成子章节标题(其下所有下拉框进度100%)，下次遇到跳过
+    "scroll_sig_before": None,  # B方案：下滑前画面签名，用于事件驱动判断新画面是否到位
 }
 
 WAIT_FRAMES = 2             # 点击后等待的OCR帧数（约2×0.5s=1s）
 MAX_NO_FIND = 3             # 详情页(新状态机)划到底阈值：连续3次无未学习项
-MAIN_MAX_NO_FIND = 12       # 主章节列表(旧状态机)划到底阈值：次数放大,避免OCR抖动误判提前done
+MAIN_MAX_NO_FIND = 4        # 主章节列表划到底阈值：签名抗抖动后降到4(原12太慢)
 LEARN_SCROLL_SEC = 1        # 详情页(新状态机)每次下滑后等待秒数
-MAIN_SCROLL_SEC = 1         # 主章节页(旧状态机)每次下滑后等待秒数
+MAIN_SCROLL_SEC = 0.3       # 主章节下滑后"事件驱动"等待：画面变了立即走；这是没变化时的超时上限
+SCROLL_MAX_WAIT = 1.5       # 下滑等待硬上限(秒)：防止画面一直判不变卡死
 VIDEO_TAIL_SEC = 5          # TYPE_3视频等完后的额外缓冲秒数(保守多等几秒)
 
 # 状态机组：learning=red走旧状态机(主章节遍历)，green走新状态机(详情页逐知识点)
@@ -267,7 +269,7 @@ def reset_auto():
                  scroll_fp=None, more_count=0, wait_sec=None, play_start=None,
                  progress=False, learn_done=False, cur_type=None, video_waiting=False,
                  scroll_count=0, scroll_start=None, main_scroll_start=0, finding_more=False,
-                 done_subs=[], current_sub=None, mastered_subs=[])
+                 done_subs=[], current_sub=None, mastered_subs=[], scroll_sig_before=None)
 
 
 def get_learning_state():
@@ -302,8 +304,27 @@ def click_local(cx, cy, *, box=None):
 
 
 def _frame_fp(objs):
-    """画面指纹：所有特征框坐标取整的元组，用于判断是否划到底。"""
-    return tuple(tuple(int(round(v)) for v in o.box) for o in objs)
+    """画面签名：每个特征(kind, cx, cy)，按y排序。配合_fp_equal做容差比较。"""
+    sig = []
+    for o in sorted(objs, key=lambda x: (x.box[1], x.box[0])):
+        cx = (o.box[0] + o.box[2]) / 2
+        cy = (o.box[1] + o.box[3]) / 2
+        sig.append((getattr(o, "kind", ""), cx, cy))
+    return tuple(sig)
+
+
+def _fp_equal(fp1, fp2, tol=6):
+    """两个签名是否"同一画面"：框数量和kind一致，且每个中心点坐标差<tol像素。
+    A方案核心：用容差比较代替精确坐标相等，OCR抖动几px不算变化→划到底计数不归零。
+    """
+    if fp1 is None or fp2 is None:
+        return fp1 == fp2
+    if len(fp1) != len(fp2):
+        return False
+    for (k1, x1, y1), (k2, x2, y2) in zip(fp1, fp2):
+        if k1 != k2 or abs(x1 - x2) > tol or abs(y1 - y2) > tol:
+            return False
+    return True
 
 
 def scroll_down_local(times=SCROLL_STEP):
@@ -669,9 +690,19 @@ def execute(detected):
             _AUTO["scroll_fp"] = None
             _alog(f"scroll_find滑到详情页图标×{len(icons_now)}")
             return f"enter detail ({len(icons_now)} icons)"
-        if time.time() - _AUTO.get("main_scroll_start", 0) < MAIN_SCROLL_SEC:
-            return f"main scroll wait"
-        # 等待结束，用当前画面判断：是否出现目标框
+        # B方案：事件驱动等待——画面签名变了(新内容已渲染)立即推进，不再盲等固定1s。
+        # 签名没变则最多等SCROLL_MAX_WAIT兜底(防OCR一直判不变卡死)。
+        now_sig = _frame_fp(objs)
+        before = _AUTO.get("scroll_sig_before")
+        elapsed = time.time() - _AUTO.get("main_scroll_start", 0)
+        if before is not None and not _fp_equal(now_sig, before):
+            # 画面已变化 → 新内容到位，立即处理
+            _AUTO["scroll_sig_before"] = None
+            return _resume_after_scroll(objs)
+        if elapsed < SCROLL_MAX_WAIT:
+            return f"main scroll wait {elapsed:.1f}s"
+        # 超时(画面确实到底没变化) → 也推进，让_resume判断
+        _AUTO["scroll_sig_before"] = None
         return _resume_after_scroll(objs)
 
     _AUTO["learning"] = "red"
@@ -695,6 +726,7 @@ def _scroll_for_more(objs, reason):
         _AUTO["learning"] = "red"
         _alog("下滑到底,切下一个主章节")
         return "chapter done, next main"
+    _AUTO["scroll_sig_before"] = _frame_fp(objs)  # B方案：记下滑前签名，用于判断新画面是否到达
     scroll_down_local(times=SCROLL_MORE_STEP)
     _AUTO["phase"] = "scroll_find"
     _AUTO["main_scroll_start"] = time.time()
@@ -708,7 +740,7 @@ def _try_scroll_find(objs, reason):
     """找不到目标框时：检查画面是否变化→下滑→进入等待。划到底则done。"""
     fp = _frame_fp(objs)
     # 连续多次且画面没变 → 判定划到底
-    if _AUTO["scroll_fp"] is not None and fp == _AUTO["scroll_fp"]:
+    if _fp_equal(fp, _AUTO["scroll_fp"]):
         _AUTO["no_find"] += 1
     else:
         _AUTO["no_find"] = 0
@@ -718,6 +750,7 @@ def _try_scroll_find(objs, reason):
         _AUTO["learning"] = "red"
         _alog("划到底,停止")
         return "bottom reached, done"
+    _AUTO["scroll_sig_before"] = fp  # B方案：下滑前签名
     scroll_down_local(times=SCROLL_STEP)
     _AUTO["phase"] = "scroll_find"
     _AUTO["main_scroll_start"] = time.time()

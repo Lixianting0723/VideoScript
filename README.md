@@ -582,3 +582,10 @@ https://github.com/Lixianting0723/VideoScript （公开，MIT License）
 修progress判定bug：旧_is_progress_100的text兜底"100% in text"会把"进度0%掌握度100%"误判成完成。改_progress_value只提取[进讲尽]度后面的数字,不被掌握度干扰。
 实现：models/infer加mastery字段(信息用,不参与判定);execution加_progress_value/_is_dd_progress_100/_record_mastered_sub/_is_sub_mastered,字段mastered_subs(切主章节清空);scan_children遇到已记录子章节直接ci++跳过不点;展开后下拉框全进度100%则记录。
 实测:进度0%掌握度100%不误判;讲度100%兜底对;全进度100%记入,有<100%不记;已记录子章节skip不点;全回归通过。
+
+### 加速A+B：签名容差判定+事件驱动下滑（2026-12-15 23:36）
+用户嫌等待长。实测瓶颈：划到底12次~12s/章(上次为修提前done从3提到12),下滑固定等1s。
+A方案：_frame_fp改为(kind,cx,cy)签名+_fp_equal容差比较(tol=6px)。OCR抖动几px不算画面变化→划到底计数不归零,MAIN_MAX_NO_FIND 12→4。真滚动(远超6px)仍识别。
+B方案：scroll_find改事件驱动——下滑前存scroll_sig_before,画面签名变了(NewFrame到位)立即resume不等固定1s;没变则等SCROLL_MAX_WAIT=1.5s兜底防卡死。下滑发起处(_scroll_for_more/_try_scroll_find)存下滑前签名。加字段scroll_sig_before。
+详情页learn_scroll_wait仍固定LEARN_SCROLL_SEC=1s(保守,视频页要稳),未动。VIDEO_TAIL_SEC=5未动。
+实测:抖动3px签名不变、真滚动识别;画面变立即推进不等、没变等待、超时推进不卡死;全回归通过(划到底EXIT/分流/skipmain/子章节/进度判定)。
