@@ -38,6 +38,9 @@ AGENTS.md
 capture_box.json
 *.log
 
+# 题库（课程资料，含学习数据，不公开）
+question_bank/
+
 # IDE / 系统
 .vscode/
 .idea/
