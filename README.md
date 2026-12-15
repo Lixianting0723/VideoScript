@@ -600,11 +600,3 @@ B方案：scroll_find改事件驱动——下滑前存scroll_sig_before,画面�
 用户：主章节已完成(knowledge_points-completed=0)就关掉它。
 实现：加_close_if_open(obj)(明确expanded=True才点三角折叠,与_open_if_closed对称);scan_main的remaining==0分支先_close_if_open(m),若折叠了则进wait_main_close等WAIT_FRAMES帧再回scan_main,已收起则直接mi++跳过。wait_main_close加入OLD_PHASES。
 实测:已完成且展开→点三角1次进wait_main_close;已收起→直接跳过不点;等待后回scan_main;未完成章节不折叠。全回归通过。
-
-### 修通知有时检测不到（2026-12-15 23:54）
-用户报通知出来有时检测不到。排查：notification_visible判据是顶部y6%-18%"暗且灰"占比>阈值,原阈值0.35。
-汇总历史样本暗灰占比：QQ通知0.52、窄采集框通知0.34、正常页面(课程/知识点/链接)0.00-0.04、外部链接弹框0.67(有has_copy_link二道防线排除)。
-根因：阈值0.35太保守,窄采集框时通知占比被稀释到0.34刚好漏检。
-修复：阈值0.35→0.20,正常页面最高0.04余量巨大不误判;通知最低0.34稳抓。docstring同步更新。
-实测：QQ通知/窄框通知抓到,课程页/知识点页/链接页不误判,弹框带raw正确排除;全回归通过。
-局限：基于历史样本调阈值,非本次漏检确切画面;若彩色通知或异位置仍漏需样本精修。
