@@ -861,7 +861,10 @@ def _progress_value(obj):
     prog = (getattr(obj, "progress", "") or "")
     if prog:
         try:
-            return float(str(prog).replace("%", "").replace("O", "0").replace("o", "0").strip())
+            p = str(prog).replace("%", "")
+            for ch in ("O", "o", "Ｏ", "ｏ", "〇", "○"):  # 半角/全角O混淆
+                p = p.replace(ch, "0")
+            return float(p.strip())
         except (ValueError, TypeError):
             pass
     text = (getattr(obj, "text", "") or "")
@@ -997,11 +1000,15 @@ def _check_dd(item, objs):
     # 用当前画面同名下拉框更新
     dds = [o for o in objs if isinstance(o, SubChapterContent)]
     cur = _match_current(item, dds) or item
-    prog = (cur.progress or "").replace("%", "").strip()
-    try:
-        pv = float(prog)
-    except ValueError:
-        pv = 0.0
+    # 关键：必须用_progress_value(OCR容错+只认进度)，不能用裸float(prog)——
+    # 否则OCR把100%读成"1OO%"时float失败→pv=0→误点100%框(这个bug反复出现的真凶)
+    pv = _progress_value(cur)
+    if pv is None:
+        # 连进度都读不出来 → 保守跳过，不盲点(宁可漏也别点进已完成框)
+        _AUTO["ci"] += 1
+        _AUTO["learning"] = "red"
+        _alog(f"下拉框{_AUTO['ci']}进度读不出,保守跳过")
+        return f"dd {_AUTO['ci']} skip (unreadable)"
     if pv >= 100.0:
         _AUTO["ci"] += 1
         _AUTO["learning"] = "red"
@@ -1022,7 +1029,7 @@ def _check_dd(item, objs):
     _AUTO["wait"] = 0
     _AUTO["wait_sec"] = dur            # 视频时长(秒)，None表示未知
     _AUTO["play_start"] = time.time()  # 点击时刻，按真实时间等待
-    _alog(f"点下拉框{_AUTO['ci']} (进度{pv}%, 时长{dur}s)")
+    _alog(f"点下拉框{_AUTO['ci']} (进度{pv:.0f}%, 时长{dur}s)")
     return f"click progress box (dur={dur}s)"
 
 

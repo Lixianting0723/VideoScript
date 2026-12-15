@@ -589,3 +589,9 @@ A方案：_frame_fp改为(kind,cx,cy)签名+_fp_equal容差比较(tol=6px)。OCR
 B方案：scroll_find改事件驱动——下滑前存scroll_sig_before,画面签名变了(NewFrame到位)立即resume不等固定1s;没变则等SCROLL_MAX_WAIT=1.5s兜底防卡死。下滑发起处(_scroll_for_more/_try_scroll_find)存下滑前签名。加字段scroll_sig_before。
 详情页learn_scroll_wait仍固定LEARN_SCROLL_SEC=1s(保守,视频页要稳),未动。VIDEO_TAIL_SEC=5未动。
 实测:抖动3px签名不变、真滚动识别;画面变立即推进不等、没变等待、超时推进不卡死;全回归通过(划到底EXIT/分流/skipmain/子章节/进度判定)。
+
+### 修顽固100%框bug真凶：_check_dd没用OCR容错函数（2026-12-15 23:42）
+用户反复报点进100%框。全局排查所有click_local路径,发现真凶：_check_dd(实际点击下拉框的地方)里用裸float(prog)解析进度,而O混淆"1OO%"→float失败→except设pv=0.0→当成0%点进去!之前写的_progress_value(O→0归一化)根本没被_check_dd调用,所以修了N次都没用。
+修复：_check_dd改用_progress_value(cur);读不出进度时保守跳过不盲点;日志pv用:.0f。_progress_value结构化字段也补上全角O归一化。
+实测(关键回归checkdd_test)：正常100%/O混淆1OO%/全角１ＯＯ%全部不点;98%/50%正常点;乱码进度保守跳过。全回归通过。
+教训：修复要顺着"实际执行路径"查,不能只改辅助函数——之前改了_progress_value/_is_progress_100/_todo_dds但真正点击的_check_dd没用上。
