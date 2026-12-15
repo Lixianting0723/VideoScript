@@ -429,7 +429,7 @@ def execute(detected):
         _AUTO["phase"] = "scan_children"
         _AUTO["ci"] = 0
         subs = sorted([o for o in objs if isinstance(o, SubChapter)], key=lambda o: o.center[1])
-        dds = sorted([o for o in objs if isinstance(o, SubChapterContent)], key=lambda o: o.center[1])
+        dds = _todo_dds(objs)   # 只收未完成(进度<100%)的下拉框
         done = _AUTO.get("done_subs", [])
         subs = [s for s in subs if (getattr(s, "title", "") or "") not in done]
         _AUTO["children"] = subs if subs else dds
@@ -448,14 +448,14 @@ def execute(detected):
         # 当前主章节展开后，收集它的子章节(若有)和下拉框
         m = _AUTO["mains"][_AUTO["mi"]]
         subs = [o for o in objs if isinstance(o, SubChapter)]
-        dds = [o for o in objs if isinstance(o, SubChapterContent)]
+        dds = _todo_dds(objs)   # 只收未完成下拉框
         done = _AUTO.get("done_subs", [])
         subs = [s for s in subs if (getattr(s, "title", "") or "") not in done]
         if subs:
             _AUTO["children"] = sorted(subs, key=lambda o: o.center[1])
             _AUTO["child_kind"] = "sub"
         else:
-            _AUTO["children"] = sorted(dds, key=lambda o: o.center[1])
+            _AUTO["children"] = dds
             _AUTO["child_kind"] = "dd"
         _alog(f"展开后 children={_AUTO['child_kind']}×{len(_AUTO['children'])}")
         return f"got {_AUTO['child_kind']}"
@@ -501,8 +501,8 @@ def execute(detected):
                 _AUTO["learning"] = "red"
                 _alog(f"点子章节{_AUTO['ci']}三角展开")
                 return "click sub triangle"
-            # 已展开 → 直接收集下拉框检查
-            dds = sorted([o for o in objs if isinstance(o, SubChapterContent)], key=lambda o: o.center[1])
+            # 已展开 → 直接收集未完成下拉框检查
+            dds = _todo_dds(objs)
             if dds:
                 _AUTO["children"] = dds
                 _AUTO["child_kind"] = "dd"
@@ -510,8 +510,13 @@ def execute(detected):
                 _AUTO["current_sub"] = getattr(item, "title", "")  # 记住当前子章节
                 _alog(f"子章节已展开,检查下拉框×{len(dds)}")
                 return f"sub ready, {len(dds)} dd"
-            # 展开但没看到下拉框 → 下滑找（不关闭）
-            return _scroll_for_more(objs, "子章节已展开但无下拉框")
+            # 展开但没有未完成下拉框(全100%) → 该子章节做完，记录后下滑找下一个
+            sub_title = getattr(item, "title", "")
+            if sub_title:
+                done = _AUTO.setdefault("done_subs", [])
+                if sub_title not in done:
+                    done.append(sub_title)
+            return _scroll_for_more(objs, "子章节已全完成,下滑找下一个")
         else:
             # 直接是下拉框：检查进度
             return _check_dd(item, objs)
@@ -523,10 +528,9 @@ def execute(detected):
             _AUTO["learning"] = "red"
             return f"wait sub {_AUTO['wait']}"
         # 子章节展开后，改为检查下拉框
-        dds = sorted([o for o in objs if isinstance(o, SubChapterContent)],
-                     key=lambda o: o.center[1])
+        dds = _todo_dds(objs)   # 只收未完成下拉框
         if not dds:
-            return _scroll_for_more(objs, "子章节展开但无下拉框")
+            return _scroll_for_more(objs, "子章节展开但无未完成下拉框")
         _AUTO["children"] = dds
         _AUTO["child_kind"] = "dd"
         _AUTO["ci"] = 0
@@ -797,6 +801,12 @@ def _is_progress_100(obj):
         return float(prog) >= 100.0
     except (ValueError, TypeError):
         return False
+
+
+def _todo_dds(objs):
+    """收集未完成(进度<100%)的下拉框，按y排序。已完成的直接排除，避免逐个空转。"""
+    dds = [o for o in objs if isinstance(o, SubChapterContent) and not _is_progress_100(o)]
+    return sorted(dds, key=lambda o: o.center[1])
 
 
 def _process_knowledge(objs):

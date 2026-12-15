@@ -566,3 +566,8 @@ https://github.com/Lixianting0723/VideoScript （公开，MIT License）
 用户报：脚本突然显示done但没跑完。根因两处：①MAX_NO_FIND=3(详情页划到底阈值)被旧状态机_try_scroll_find/_scroll_for_more复用,主章节页画面连续3次不变就误判划到底→done;②scan_main的mi>=len(mains)直接done,而mains是启动时可见快照,下方未滚到的章节永不处理。
 修复：①加MAIN_MAX_NO_FIND=12,旧状态机划到底用它(详情页仍用MAX_NO_FIND=3不变);②scan_main的mi超出时改为下滑找更多章节(_try_scroll_find),由_resume的todo_mains分支重建列表继续,真滑到底才done。
 实测：可见章节处理完→scroll_find不done;滑到底12次才done;详情页3次点EXIT不变。全回归通过。
+
+### 修选中已完成下拉框（2026-12-15 22:08）
+用户报：老是选中已做完(进度100%)的下拉框,不往下翻。根因：只有_resume_after_scroll收集dds时用_is_progress_100过滤,而主章节展开/子章节展开等4处初次收集直接用全部dds(含100%),导致状态机逐个点已完成框空转(虽然_check_dd会跳过但一屏多个就慢)。
+修复：加_todo_dds(objs)只收进度<100%的下拉框并按y排序,替换4处收集点(scan_main后/wait_main_expand/子章节已展开/wait_sub_expand);全100%的子章节记入done_subs再下滑找下一个。
+实测：3个框(2个100%+1个50%)只收50%那个;全100%不选中;全回归通过。
