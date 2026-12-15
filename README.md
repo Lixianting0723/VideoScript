@@ -595,3 +595,11 @@ region_capture_ocr.py：输出框label绑定<MouseWheel>→on_wheel_image，e.de
 用户报：有时会切到已经做完的子章节。根因：_resume_after_scroll的closed_subs收集所有收起子章节,没排除已展开处理过的。
 修复：加done_subs列表+current_sub追踪。①展开子章节时(scan_children点三角/wait_sub_expand/已展开收集dds)设current_sub=title。②该子章节下拉框全处理完(ci>=len且child_kind==dd)时把current_sub移入done_subs。③收集子章节的3处(scan_main展开/wait_main_expand/_resume的closed_subs)过滤done_subs里的title。④切主章节4处(mi++或重建)调_clear_sub_records()清空记录(不同章节子项不共享)。
 实测：done_subs含某子章节→不再选中;空→正常选。skipmain/分流/新状态机/EXIT全回归通过。
+
+---
+
+## 仓库地址
+
+https://github.com/Lixianting0723/VideoScript （公开，MIT License）
+
+详见 [免责声明](DISCLAIMER.md)。
