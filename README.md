@@ -14,6 +14,16 @@
 
 > 国内网络慢的话，脚本已默认用清华源。若某步失败，看窗口报错或手动执行 `python -m venv .venv` 后 `pip install -r requirements.txt`。
 
+## 本地题库自测工具
+
+仓库内还有一个**本地题库自测工具**（`question_bank/`，仅本地使用、已被 `.gitignore` 排除，不随仓库公开）。用于把题库 PDF 提取成结构化题目并自测复习：
+
+- 双击 `question_bank/开始自测.bat` —— 交互式自测（章节筛选 / 随机抽题 / 判分 / 错题回顾）
+- 题库数据见 `question_bank/README.md`（223 题、18 章节；题目 OCR、答案从 PDF 文字层提取）
+- 重建题库：`python question_bank/build_bank.py`
+
+题库是学习资料，不纳入版本控制。
+
 ## 用途声明
 
 本项目是**通用计算机视觉技术练习**，适用于：
