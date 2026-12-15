@@ -1,104 +1,62 @@
 # 屏幕元素检测器（Screen Element Detector）
 
-用 YOLO 检测屏幕截图里的 UI 元素（按钮、文字、进度条、图标、卡片），输出类别+坐标。
+基于 **RapidOCR + OpenCV + 模板匹配** 的实时屏幕元素识别与取景标注工具：对投屏/截屏画面做 OCR 文字结构提取、图标模板匹配、分类标注，并把检测框实时画在取景窗口上。
+
+全部运行依赖均为 **MIT / Apache-2.0 / BSD** 兼容许可证，无 AGPL/GPL 等强 copyleft 依赖。
 
 ## 快速开始（下载后 3 步运行）
 
-本仓库**不含 `.venv`**（体积 3.9G 且含本机路径，无法跨机器使用）。下载后按下面做：
+本仓库**不含 `.venv`**（体积大且含本机路径，无法跨机器使用）。下载后按下面做：
 
 1. 安装 **Python 3.14**（安装时勾选 “Add Python to PATH”）：https://www.python.org/downloads/
-2. 双击 **`1_安装环境.bat`** —— 自动建 `.venv`、装 CPU 版 torch 和全部依赖（约 5–10 分钟，需联网）
+2. 双击 **`1_安装环境.bat`** —— 自动建 `.venv`、装全部依赖（无需 CUDA/torch，约几分钟，需联网）
 3. 双击 **`打开取景框OCR标注.bat`** —— 运行
 
 > 国内网络慢的话，脚本已默认用清华源。若某步失败，看窗口报错或手动执行 `python -m venv .venv` 后 `pip install -r requirements.txt`。
-> 更省事的方式（不用装 Python）：可用 PyInstaller 打包成 exe，见文末“打包”。
 
 ## 用途声明
 
 本项目是**通用计算机视觉技术练习**，适用于：
 - 自己 App 的 UI 自动化测试
 - 无障碍辅助（把界面元素转成结构化信息）
-- 学习「投屏取帧 → 标注 → 训练 → 推理」整套 CV 流程
+- 学习「投屏取帧 → OCR 结构提取 → 模板匹配 → 实时标注」整套 CV 流程
 
 > ⚠️ **使用前请阅读 [免责声明](DISCLAIMER.md)**：本项目仅供合法的技术学习与授权测试，严禁用于违反平台条款或法律法规的用途（如刷课、作弊、绕过正常流程），使用者需自行承担相应责任。
 
 ## 目录结构
 
 ```
-D:\VideoScript\
-├── .venv/                  独立 Python 3.14 环境（已装齐依赖）
-├── requirements.txt        依赖清单
-├── data/
-│   ├── images/             截图（训练数据）
-│   ├── labels/             YOLO 格式标注 (.txt)
-│   └── dataset.yaml        数据集配置（类别定义在这改）
-├── models/
-│   ├── yolov8n.pt          官方预训练权重（验证流程用）
-│   └── screen_detector/    你自己训练出的权重会在这
-├── outputs/                检测结果图 + JSON
-├── tools/
-│   └── HoKit-win-x64-2.1.1.exe   HoKit 安装包（鸿蒙投屏控制，已安装到 D:\HoKit）
+VideoScript/
+├── requirements.txt        依赖清单（全部宽松许可证）
+├── templates/             图标模板（TYPE_1~4、EXIT 等）
+├── outputs/               实时帧与检测结果
 ├── scripts/
-│   ├── label_helper.py     标注格式转换/校验
-│   ├── train.py            训练
-│   └── detect.py           推理检测
-└── docs/                   补充说明
+│   ├── region_capture_ocr.py   主程序：取景 + OCR + 标注（双击 bat 启动）
+│   ├── infer.py            OCR 推理、图标/状态/进度栏特征检测
+│   ├── models.py          特征数据模型
+│   ├── execution.py       检测框驱动的状态机
+│   ├── gpu_engine.py      OCR 引擎封装
+│   └── ...                其余取景/投屏辅助脚本
+└── docs/                  补充说明
 ```
 
 ## 环境
 
-已装：Python 3.14 / numpy 2.5.5 / Pillow 13 / opencv 5.1 / torch 2.15+cpu / ultralytics 8.4.237
+Python 3.14 / numpy / Pillow / opencv-python / rapidocr-onnxruntime / onnxruntime（RapidOCR 模型自带，无需额外下载）。
 
-如果重建环境：
+重建环境：
 ```bat
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
-注意：opencv 用 `cp37-abi3` 稳定 ABI，兼容 Python 3.14；torch 从 pytorch 官方源装 CPU 版。
 
-## 完整流程
+## 运行
 
-### 1. 抓帧（可选，用你自己 App 的界面）
-用 **HoKit** 投屏后截图，或任意截图工具，把图存到 `data/images/`。
-（原 `capture.py` 走 ADB，因鸿蒙7不用 ADB 已删除。）
-
-### 2. 标注
-推荐用 **Label Studio** 或 **LabelImg**，标注后导出 YOLO 格式到 `data/labels/`。
-格式：每行 `class_id x_center y_center width height`，坐标归一化到 [0,1]。
-
-也可以用本项目的辅助脚本手动加框（像素坐标自动转归一化）：
-```bat
-.venv\Scripts\python.exe scripts\label_helper.py add -i data/images/screen_0000.png -c 0 -b 100 50 200 90
-.venv\Scripts\python.exe scripts\label_helper.py show -i data/images/screen_0000.png
-```
-类别 id 与 `data/dataset.yaml` 的 names 对应（0=button,1=text,2=progress,3=icon,4=card），按需改。
-
-### 3. 训练
-```bat
-.venv\Scripts\python.exe scripts\train.py --epochs 50
-```
-当前是 CPU 版 torch（兼容性好，慢）。你有 RTX 5070，想提速可换 CUDA 版 torch 后用 `--device 0`。
-权重输出到 `models/screen_detector/weights/best.pt`。
-
-### 4. 检测
-```bat
-.venv\Scripts\python.exe scripts\detect.py -i outputs/test_scene.png --save-json
-```
-不训练也能先用官方权重体验流程：
-```bat
-.venv\Scripts\python.exe scripts\detect.py -i outputs/test_scene.png -w models/yolov8n.pt --conf 0.05 --save-json
-```
-输出：画框图 `outputs/detected_*.jpg` + 结构化结果 `outputs/detected_*.json`。
-
-## 端到端验证状态
-
-已验证：官方 yolov8n 权重跑 detect.py → 读图/推理/画框/JSON 全流程无报错（rc=0）。
-官方权重是 COCO 模型，检测不到 UI 元素属正常；要检测按钮等需自己标注训练。
+双击 `打开取景框OCR标注.bat`，框选取景区域后，程序实时对画面做 OCR 与图标检测并把分类框画出来。图标模板在 `templates/`，需要新增图标时把样本图放进去并在 `infer.py` 注册即可。
 
 ## 网络坑记录
 
 - pip 直连 pypi 报 SSL UNEXPECTED_EOF → 用清华源 `-i https://pypi.tuna.tsinghua.edu.cn/simple`。
-- ultralytics 自动下 GitHub 权重极慢（实测 7 分钟/6MB）→ 已在 `models/yolov8n.pt` 放好，detect 用 `-w models/yolov8n.pt` 直接本地加载，别用官方名触发下载。
 
 ---
 

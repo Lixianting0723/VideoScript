@@ -30,7 +30,7 @@
 
 ## 5. 第三方组件
 
-本项目依赖并可能包含第三方开源组件（如 Python、OpenCV、PyTorch/ultralytics、RapidOCR、ONNX Runtime、pycaw 等），这些组件各自的版权与许可证归其原作者所有，并遵循各自的开源协议。本项目不包含任何第三方二进制工具的可执行文件（相关工具需用户自行获取并遵守其许可）。
+本项目依赖的第三方开源组件（NumPy、Pillow、OpenCV、RapidOCR、ONNX Runtime、psutil、pycaw、comtypes 等）均为 MIT / Apache-2.0 / BSD 等宽松许可证，与本项目 MIT 许可证兼容；各组件的版权归其原作者所有，并遵循各自的开源协议。本项目刻意不引入 AGPL/GPL 等强 copyleft 依赖。本项目不包含任何第三方二进制工具的可执行文件（相关工具需用户自行获取并遵守其许可）。
 
 ## 6. 隐私与数据
 

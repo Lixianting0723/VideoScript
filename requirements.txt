@@ -1,23 +1,18 @@
 # 运行依赖（锁定版本，基于 Python 3.14 实测环境）
 # 安装见根目录「1_安装环境.bat」；国内可用清华源加速。
 #
-# 说明：
-# - torch/torchvision 用 CPU 版（体积极小，无需显卡），需单独从 PyTorch 源安装，
-#   见安装脚本第一步。ultralytics 依赖它。
-# - opencv-python 与 opencv-python-headless 二选一即可，脚本用前者。
+# 许可证说明：本清单内全部为 MIT / Apache-2.0 / BSD 兼容协议，
+# 不含 AGPL/GPL 等强 copyleft 依赖，可与本项目 MIT 许可证共存。
+#
+# 注：opencv-python 与 opencv-python-headless 二选一即可，脚本用前者。
 
 numpy==2.5.5
 Pillow==13.0.0
 opencv-python==5.1.0.95
 rapidocr-onnxruntime==1.2.3
 onnxruntime==1.32.0
-ultralytics==8.4.237
-PyYAML==6.0.4
-shapely==2.2.0
-matplotlib==3.11.2
-requests==2.34.2
 
-# Windows 自动化依赖（鼠标键盘控制 / 进程 / 音频会话检测）
+# Windows 自动化辅助（进程/音频会话检测等可选功能）
 psutil==7.2.2
 pycaw==20260927
 comtypes==1.5.0

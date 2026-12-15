@@ -34,18 +34,9 @@ echo.
 echo [2/3] 升级 pip ...
 .venv\Scripts\python.exe -m pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple
 
-REM ---- 4. 装 torch CPU 版（小，避免拉几百MB的CUDA包）----
+REM ---- 4. 装依赖（全部 MIT/Apache/BSD 兼容协议，无需 CUDA/torch）----
 echo.
-echo [3/4] 安装 torch CPU 版（约200MB，请耐心）...
-.venv\Scripts\python.exe -m pip install torch==2.15.0+cpu torchvision==0.29.2+cpu --index-url https://download.pytorch.org/whl/cpu
-if errorlevel 1 (
-    echo [提示] CPU 源装失败，改用默认源（可能较大）...
-    .venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-)
-
-REM ---- 5. 装其余依赖 ----
-echo.
-echo [4/4] 安装其余依赖 ...
+echo [3/3] 安装依赖 ...
 .venv\Scripts\python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 if errorlevel 1 ( echo [错误] 依赖安装失败 & pause & exit /b 1 )
 

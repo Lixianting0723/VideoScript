@@ -31,6 +31,9 @@ outputs/captures/
 
 # 注意：templates/*.png 是程序必需的特征模板，必须保留（不要用 *.png 通配）
 
+# 内部开发笔记（不公开）
+AGENTS.md
+
 # 本地配置（含个人路径）
 capture_box.json
 *.log
