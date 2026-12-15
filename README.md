@@ -571,3 +571,8 @@ https://github.com/Lixianting0723/VideoScript （公开，MIT License）
 用户报：老是选中已做完(进度100%)的下拉框,不往下翻。根因：只有_resume_after_scroll收集dds时用_is_progress_100过滤,而主章节展开/子章节展开等4处初次收集直接用全部dds(含100%),导致状态机逐个点已完成框空转(虽然_check_dd会跳过但一屏多个就慢)。
 修复：加_todo_dds(objs)只收进度<100%的下拉框并按y排序,替换4处收集点(scan_main后/wait_main_expand/子章节已展开/wait_sub_expand);全100%的子章节记入done_subs再下滑找下一个。
 实测：3个框(2个100%+1个50%)只收50%那个;全100%不选中;全回归通过。
+
+### 修选中100%框真因：OCR误读"讲度100%"（2026-12-15 22:20）
+用户给录屏(22-18-07.mp4)报还是选中100%框。逐帧OCR分析发现真因：OCR把"进度100%"误读成"讲度100%",而RE_PROGRESS正则严格要求"进度"两字→匹配不到→progress=None→_is_progress_100返回False→100%框被当未完成点进去。真实帧3个框读到['进度100%','进度100%','讲度100%'],第三个提取不到progress。
+修复：①RE_PROGRESS改为[进讲尽]度兼容误读;②_is_progress_100加text兜底(归一化O→0后搜100%)即使progress字段缺失也能判完成;③_resume_after_scroll的"见TYPE图标进详情页"加not mains条件(主章节列表页有已完成知识点图标,不能误入详情页点EXIT空转)。
+实测:真实帧3个框全部progress=100%被排除;讲度/1OO%兜底判定对,50%不误判;全回归通过。

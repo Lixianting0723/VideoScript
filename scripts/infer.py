@@ -46,7 +46,7 @@ ICON_MIN_BRIGHT = 150   # 图标区域RGB均值下限：真图标明亮(200+)，
 
 RE_MAIN = re.compile(r"共\s*(\d+)\s*个?知识点.*?已完成\s*(\d+)\s*个?", re.S)
 RE_UNIT = re.compile(r"知识\s*单\s*元\s*[:：！!]?\s*(.*)")
-RE_PROGRESS = re.compile(r"进度\s*(\d{1,3})\s*%")
+RE_PROGRESS = re.compile(r"[进讲尽]\s*度\s*(\d{1,3})\s*%")  # OCR常把"进度"误读成"讲度/尽度"
 RE_MASTERY = re.compile(r"掌握度\s*(\d{1,3}\s*%|免考)")
 RE_STATUS = re.compile(r"未学习|已完成")
 RE_LEARN_PROGRESS = re.compile(r"学习进度\s*(\d{1,3})\s*%")

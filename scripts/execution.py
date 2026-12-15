@@ -709,9 +709,14 @@ def _resume_after_scroll(objs):
     """
     finding_more = _AUTO.get("finding_more", False)
     _AUTO["finding_more"] = False
-    # 下滑中滑到了详情页(知识点图标) → 直接进学习状态
+    mains = sorted([o for o in objs if isinstance(o, MainChapter)], key=lambda o: o.center[1])
+    dds = sorted([o for o in objs if isinstance(o, SubChapterContent)], key=lambda o: o.center[1])
+    subs = sorted([o for o in objs if isinstance(o, SubChapter)], key=lambda o: o.center[1])
+    # 下滑中滑到了详情页(知识点图标) → 直接进学习状态。
+    # 关键：必须无主章节标题才认定详情页。主章节列表页里已学完的知识点行也有TYPE图标，
+    # 若只看图标就进详情页，会把100%已完成列表误当详情页处理(点EXIT空转)。
     icons = [o for o in objs if o.kind in ("TYPE_1", "TYPE_2", "TYPE_3", "TYPE_4")]
-    if icons:
+    if icons and not mains:
         _AUTO["phase"] = "learn_scan"
         _AUTO["learning"] = "green"
         _AUTO["learn_done"] = False
@@ -719,9 +724,6 @@ def _resume_after_scroll(objs):
         _AUTO["scroll_fp"] = None
         _alog(f"下滑后检测到知识点图标×{len(icons)},进详情页")
         return f"enter detail ({len(icons)} icons)"
-    mains = sorted([o for o in objs if isinstance(o, MainChapter)], key=lambda o: o.center[1])
-    dds = sorted([o for o in objs if isinstance(o, SubChapterContent)], key=lambda o: o.center[1])
-    subs = sorted([o for o in objs if isinstance(o, SubChapter)], key=lambda o: o.center[1])
 
     # 只看未完成的进度（100%的跳过）——只检测progress
     todo_dd = [d for d in dds if not _is_progress_100(d)]
@@ -795,12 +797,26 @@ def _resume_after_scroll(objs):
 
 
 def _is_progress_100(obj):
-    """下拉框进度是否100%（只检测progress，不看掌握度）。"""
+    """下拉框进度是否100%（只看进度，不看掌握度）。
+    双重判定：①结构化progress字段；②text兜底(OCR可能把"进度"误读成"讲度"导致progress提取失败，
+    但文本里仍有"100%"/"1OO%"——必须兜底，否则100%框被当未完成点进去)。
+    """
     prog = (getattr(obj, "progress", "") or "").replace("%", "").strip()
     try:
-        return float(prog) >= 100.0
+        if float(prog) >= 100.0:
+            return True
     except (ValueError, TypeError):
-        return False
+        pass
+    # text兜底：OCR数字混淆(O→0)归一化后找100
+    text = (getattr(obj, "text", "") or "")
+    normalized = text.replace("Ｏ", "0").replace("Ｏ", "0").replace("O", "0").replace("ｏ", "0").replace("○", "0")
+    # 只要文本里出现100紧跟% 或 "进度/讲度 100"，就算完成
+    import re
+    if re.search(r"100\s*%", normalized):
+        return True
+    if re.search(r"[进讲尽度]\s*1\s*0\s*0", normalized):
+        return True
+    return False
 
 
 def _todo_dds(objs):
