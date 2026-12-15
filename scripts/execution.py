@@ -242,7 +242,7 @@ SCROLL_MAX_WAIT = 1.5       # 下滑等待硬上限(秒)：防止画面一直判
 VIDEO_TAIL_SEC = 5          # TYPE_3视频等完后的额外缓冲秒数(保守多等几秒)
 
 # 状态机组：learning=red走旧状态机(主章节遍历)，green走新状态机(详情页逐知识点)
-OLD_PHASES = ("idle", "scan_main", "wait_main_expand", "scan_children",
+OLD_PHASES = ("idle", "scan_main", "wait_main_expand", "wait_main_close", "scan_children",
               "wait_sub_expand", "check_progress", "scroll_find", "more_exhausted")
 NEW_PHASES = ("learn_scan", "learn_scroll_wait", "learn_exit_wait", "learn_process")
 SCROLL_STEP = 8             # 上滑/下滑默认倍数（统一）
@@ -349,6 +349,18 @@ def _open_if_closed(obj):
     return False                # 已展开(True)或未检出(None)都不点
 
 
+def _close_if_open(obj):
+    """若章节三角形是展开(True)则点它折叠返回True；已收起(False)或无三角返回False。
+    用于主章节已完成时主动折叠，保持列表整洁、避免下方内容被撑开干扰下滑。"""
+    tri = getattr(obj, "triangle", None)
+    if tri is None:
+        return False
+    if tri.expanded is True:    # 明确展开才点(折叠它)
+        click_local(*tri.center)
+        return True
+    return False
+
+
 def _knowledge_rows(objs):
     """把当前画面按 y 配对成知识点行：每个 TYPE 图标 + 它下方最近的状态词。
     返回 [(icon_obj, status_str, duration_sec), ...] 按 y 排序。
@@ -436,10 +448,17 @@ def execute(detected):
         m = _match_current(m, mains_now) or m
         remaining = m.total_knowledge_points - m.completed
         if remaining == 0:
+            # 主章节已完成(knowledge_points - completed = 0) → 先折叠关掉它，再跳过
+            closed = _close_if_open(m)
             _AUTO["mi"] += 1
             _clear_sub_records()
             _AUTO["learning"] = "red"
-            _alog(f"主章节{_AUTO['mi']}已完成,跳过")
+            if closed:
+                _AUTO["phase"] = "wait_main_close"
+                _AUTO["wait"] = 0
+                _alog(f"主章节{_AUTO['mi']}已完成,折叠关掉")
+                return f"close done main {_AUTO['mi']}"
+            _alog(f"主章节{_AUTO['mi']}已完成(已收起),跳过")
             return f"skip main {_AUTO['mi']}"
         # 未完成：只有收起才点三角展开；已展开直接进子项扫描（绝不误关）
         if _open_if_closed(m):
@@ -459,6 +478,16 @@ def execute(detected):
         _AUTO["child_kind"] = "sub" if subs else "dd"
         _alog(f"主章节已展开/无需点,直接扫描{_AUTO['child_kind']}×{len(_AUTO['children'])}")
         return "main ready, scan"
+
+    # 等已完成主章节折叠生效 → 回scan_main处理下一个
+    if phase == "wait_main_close":
+        _AUTO["wait"] += 1
+        if _AUTO["wait"] < WAIT_FRAMES:
+            _AUTO["learning"] = "red"
+            return f"wait close {_AUTO['wait']}"
+        _AUTO["phase"] = "scan_main"
+        _AUTO["learning"] = "red"
+        return "main closed, next"
 
     # 等主章节展开
     if phase == "wait_main_expand":

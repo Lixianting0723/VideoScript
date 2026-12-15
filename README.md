@@ -595,3 +595,8 @@ B方案：scroll_find改事件驱动——下滑前存scroll_sig_before,画面�
 修复：_check_dd改用_progress_value(cur);读不出进度时保守跳过不盲点;日志pv用:.0f。_progress_value结构化字段也补上全角O归一化。
 实测(关键回归checkdd_test)：正常100%/O混淆1OO%/全角１ＯＯ%全部不点;98%/50%正常点;乱码进度保守跳过。全回归通过。
 教训：修复要顺着"实际执行路径"查,不能只改辅助函数——之前改了_progress_value/_is_progress_100/_todo_dds但真正点击的_check_dd没用上。
+
+### 主章节已完成则折叠关掉（2026-12-15 23:50）
+用户：主章节已完成(knowledge_points-completed=0)就关掉它。
+实现：加_close_if_open(obj)(明确expanded=True才点三角折叠,与_open_if_closed对称);scan_main的remaining==0分支先_close_if_open(m),若折叠了则进wait_main_close等WAIT_FRAMES帧再回scan_main,已收起则直接mi++跳过。wait_main_close加入OLD_PHASES。
+实测:已完成且展开→点三角1次进wait_main_close;已收起→直接跳过不点;等待后回scan_main;未完成章节不折叠。全回归通过。
