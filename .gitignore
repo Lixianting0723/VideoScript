@@ -1,0 +1,42 @@
+# 虚拟环境（3.9G，绝不上传）
+.venv/
+venv/
+env/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 大文件 / 第三方二进制（授权不明，不上传）
+tools/*.exe
+tools/scrcpy-win64-*/
+models/*.pt
+outputs/
+
+# 个人数据 / 文档（课表、选课、成绩等隐私，不上传）
+*.pdf
+*.xlsx
+*.xls
+*.doc
+*.docx
+*课表*
+*选课*
+data/images/
+data/labels/
+data/screenshots/
+outputs/captures/
+*.mp4
+*.jpg
+
+# 注意：templates/*.png 是程序必需的特征模板，必须保留（不要用 *.png 通配）
+
+# 本地配置（含个人路径）
+capture_box.json
+*.log
+
+# IDE / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

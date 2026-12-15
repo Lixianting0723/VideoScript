@@ -1,0 +1,21 @@
+# YOLO 数据集配置 —— 屏幕元素检测器
+# 路径相对本文件所在目录(data/)
+path: .
+train: images
+val: images        # 演示阶段训练和验证用同一批；正式训练建议分 8:2
+
+# 类别（按你的检测目标调整；这里给通用 UI 元素示例）
+nc: 5
+names:
+  0: button      # 按钮
+  1: text        # 文字区域
+  2: progress    # 进度条
+  3: icon        # 图标
+  4: card        # 卡片/列表项
+
+# 标注说明：
+# 每张图片对应 labels/ 下同名的 .txt 文件，每行一个目标：
+#   class_id  x_center  y_center  width  height
+# 坐标均是归一化到 [0,1] 的值：
+#   x_center = 框中心x / 图片宽    y_center = 框中心y / 图片高
+#   width    = 框宽   / 图片宽    height   = 框高   / 图片高
