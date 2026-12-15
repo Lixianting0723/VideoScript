@@ -150,8 +150,10 @@ class SubChapter(Feature):
 @dataclass
 class SubChapterContent(Feature):
     """章节下拉框里的进度/掌握度行，progress 如 '0%'。
+    mastery 如 '100%'/'免考'/None（掌握度，判断子章节是否已掌握用）。
     parent = 归属的章节（MainChapter 或 SubChapter），由 link_dropdowns 建立。"""
     progress: str
+    mastery: Optional[str] = None
     parent: Optional[Feature] = field(default=None, repr=False)
 
 

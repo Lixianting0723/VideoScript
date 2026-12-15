@@ -229,6 +229,7 @@ _AUTO = {
     "finding_more": False,  # 下滑是在找当前主章节更多子项(恢复时不要跳主章节)
     "done_subs": [],        # 已展开处理过的子章节标题(避免又切回做完的子章节)
     "current_sub": None,    # 当前正在处理的子章节标题
+    "mastered_subs": [],    # 已完成子章节标题(其下所有下拉框进度100%)，下次遇到跳过
 }
 
 WAIT_FRAMES = 2             # 点击后等待的OCR帧数（约2×0.5s=1s）
@@ -247,9 +248,10 @@ SCROLL_MORE_STEP = SCROLL_STEP  # "下滑继续找"的单次格数
 
 
 def _clear_sub_records():
-    """切换到新主章节时清空子章节去重记录。"""
+    """切换到新主章节时清空子章节记录（不同章节的子章节同名不共享）。"""
     _AUTO["done_subs"] = []
     _AUTO["current_sub"] = None
+    _AUTO["mastered_subs"] = []
 
 
 def _alog(msg):
@@ -265,7 +267,7 @@ def reset_auto():
                  scroll_fp=None, more_count=0, wait_sec=None, play_start=None,
                  progress=False, learn_done=False, cur_type=None, video_waiting=False,
                  scroll_count=0, scroll_start=None, main_scroll_start=0, finding_more=False,
-                 done_subs=[], current_sub=None)
+                 done_subs=[], current_sub=None, mastered_subs=[])
 
 
 def get_learning_state():
@@ -493,6 +495,11 @@ def execute(detected):
             # 用当前画面同名子章节更新
             sub_now = [o for o in objs if isinstance(o, SubChapter)]
             item = _match_current(item, sub_now) or item
+            # 查询是否已记录为完成(之前记录过)→ 直接跳过，不点开
+            if _is_sub_mastered(item):
+                _alog(f"子章节[{getattr(item,'title','')[:10]}]进度全100%,跳过")
+                _AUTO["ci"] += 1
+                return f"skip done sub {_AUTO['ci']}"
             # 只有收起才点开；已展开直接检查它下面的下拉框（绝不误关）
             if _open_if_closed(item):
                 _AUTO["phase"] = "wait_sub_expand"
@@ -501,7 +508,12 @@ def execute(detected):
                 _AUTO["learning"] = "red"
                 _alog(f"点子章节{_AUTO['ci']}三角展开")
                 return "click sub triangle"
-            # 已展开 → 直接收集未完成下拉框检查
+            # 已展开 → 先看当前画面的下拉框是否全部掌握，是则记录并跳过
+            all_dds = [o for o in objs if isinstance(o, SubChapterContent)]
+            if all_dds and all(_is_dd_progress_100(d) for d in all_dds):
+                _record_mastered_sub(objs, item)
+                _AUTO["ci"] += 1
+                return f"skip done sub {_AUTO['ci']}"
             dds = _todo_dds(objs)
             if dds:
                 _AUTO["children"] = dds
@@ -510,7 +522,7 @@ def execute(detected):
                 _AUTO["current_sub"] = getattr(item, "title", "")  # 记住当前子章节
                 _alog(f"子章节已展开,检查下拉框×{len(dds)}")
                 return f"sub ready, {len(dds)} dd"
-            # 展开但没有未完成下拉框(全100%) → 该子章节做完，记录后下滑找下一个
+            # 展开但没有未完成下拉框 → 该子章节做完，记录后下滑找下一个
             sub_title = getattr(item, "title", "")
             if sub_title:
                 done = _AUTO.setdefault("done_subs", [])
@@ -527,7 +539,19 @@ def execute(detected):
         if _AUTO["wait"] < WAIT_FRAMES:
             _AUTO["learning"] = "red"
             return f"wait sub {_AUTO['wait']}"
-        # 子章节展开后，改为检查下拉框
+        # 子章节展开后，先判断是否全部掌握（记录之，下次跳过）
+        all_dds = [o for o in objs if isinstance(o, SubChapterContent)]
+        if all_dds and all(_is_dd_progress_100(d) for d in all_dds):
+            # 用current_sub标题直接记入完成集合（不依赖对象匹配）
+            sub_title = _AUTO.get("current_sub") or ""
+            if sub_title:
+                ms = _AUTO.setdefault("mastered_subs", [])
+                if sub_title not in ms:
+                    ms.append(sub_title)
+                    _alog(f"子章节[{sub_title[:10]}]进度全100%,记录跳过")
+            _AUTO["ci"] += 1
+            _AUTO["phase"] = "scan_children"
+            return f"skip done sub {_AUTO['ci']}"
         dds = _todo_dds(objs)   # 只收未完成下拉框
         if not dds:
             return _scroll_for_more(objs, "子章节展开但无未完成下拉框")
@@ -796,33 +820,70 @@ def _resume_after_scroll(objs):
     return _try_scroll_find(objs, "下滑后仍无框")
 
 
-def _is_progress_100(obj):
-    """下拉框进度是否100%（只看进度，不看掌握度）。
-    双重判定：①结构化progress字段；②text兜底(OCR可能把"进度"误读成"讲度"导致progress提取失败，
-    但文本里仍有"100%"/"1OO%"——必须兜底，否则100%框被当未完成点进去)。
+def _progress_value(obj):
+    """提取下拉框的"进度X%"数值(只看进度，绝不能被"掌握度100%"干扰)。
+    ①结构化progress字段优先；②text里正则匹配[进讲尽]度后面的数字(OCR误读容错)。
+    返回 float 进度值，提取不到返回 None。
     """
-    prog = (getattr(obj, "progress", "") or "").replace("%", "").strip()
-    try:
-        if float(prog) >= 100.0:
-            return True
-    except (ValueError, TypeError):
-        pass
-    # text兜底：OCR数字混淆(O→0)归一化后找100
+    prog = (getattr(obj, "progress", "") or "")
+    if prog:
+        try:
+            return float(str(prog).replace("%", "").replace("O", "0").replace("o", "0").strip())
+        except (ValueError, TypeError):
+            pass
     text = (getattr(obj, "text", "") or "")
-    normalized = text.replace("Ｏ", "0").replace("Ｏ", "0").replace("O", "0").replace("ｏ", "0").replace("○", "0")
-    # 只要文本里出现100紧跟% 或 "进度/讲度 100"，就算完成
+    normalized = text.replace("Ｏ", "0").replace("O", "0").replace("ｏ", "0").replace("○", "0")
     import re
-    if re.search(r"100\s*%", normalized):
-        return True
-    if re.search(r"[进讲尽度]\s*1\s*0\s*0", normalized):
-        return True
-    return False
+    # 只匹配"进度/讲度/尽度"后面的数字，不匹配"掌握度100%"
+    m = re.search(r"[进讲尽]\s*度\s*(\d{1,3})\s*%", normalized)
+    if m:
+        try:
+            return float(m.group(1))
+        except ValueError:
+            pass
+    return None
+
+
+def _is_progress_100(obj):
+    """下拉框进度是否100%——只认"进度X%"里的X，不看掌握度。"""
+    v = _progress_value(obj)
+    return v is not None and v >= 100.0
 
 
 def _todo_dds(objs):
     """收集未完成(进度<100%)的下拉框，按y排序。已完成的直接排除，避免逐个空转。"""
     dds = [o for o in objs if isinstance(o, SubChapterContent) and not _is_progress_100(o)]
     return sorted(dds, key=lambda o: o.center[1])
+
+
+def _is_dd_progress_100(dd):
+    """单个下拉框是否"进度100%"（用进度判，不看掌握度）。"""
+    return _is_progress_100(dd)
+
+
+def _record_mastered_sub(objs, sub):
+    """记录已完成子章节：其下所有下拉框"进度"都100%→记入mastered_subs。
+    子章节无下拉框时不记（数据不足，保守处理）。返回 True=本次新记录。
+    """
+    title = (getattr(sub, "title", "") or "").strip()
+    if not title:
+        return False
+    dds = [o for o in objs if isinstance(o, SubChapterContent)]
+    if not dds:
+        return False
+    if all(_is_dd_progress_100(d) for d in dds):
+        ms = _AUTO.setdefault("mastered_subs", [])
+        if title not in ms:
+            ms.append(title)
+            _alog(f"子章节[{title[:10]}]进度全100%,记录跳过")
+            return True
+    return False
+
+
+def _is_sub_mastered(sub):
+    """查询子章节是否已记录为完成（按标题匹配）。"""
+    title = (getattr(sub, "title", "") or "").strip()
+    return bool(title) and title in _AUTO.get("mastered_subs", [])
 
 
 def _process_knowledge(objs):

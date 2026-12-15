@@ -283,8 +283,11 @@ def detect_features(lines):
         # 进度行("进度X%...")统一识别为子章节内容(绿色)，不受SKIP影响
         # （真实OCR会把"进度0%掌握度免考"合成一行，含"掌握度"但不能因此跳过）
         if progress:
+            mastery = RE_MASTERY.search(text)
             found.append({"kind": "子章节内容",
-                          "progress": f"{progress.group(1)}%", "text": text,
+                          "progress": f"{progress.group(1)}%",
+                          "mastery": (mastery.group(1) if mastery else None),  # 掌握度X%或"免考"
+                          "text": text,
                           "box": line["box"], "score": line["score"]})
             continue
         # 前置跳过：状态/掌握度/页数/知识点详情/ppt文件名 —— 都不算要框的特征

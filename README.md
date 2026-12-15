@@ -576,3 +576,9 @@ https://github.com/Lixianting0723/VideoScript （公开，MIT License）
 用户给录屏(22-18-07.mp4)报还是选中100%框。逐帧OCR分析发现真因：OCR把"进度100%"误读成"讲度100%",而RE_PROGRESS正则严格要求"进度"两字→匹配不到→progress=None→_is_progress_100返回False→100%框被当未完成点进去。真实帧3个框读到['进度100%','进度100%','讲度100%'],第三个提取不到progress。
 修复：①RE_PROGRESS改为[进讲尽]度兼容误读;②_is_progress_100加text兜底(归一化O→0后搜100%)即使progress字段缺失也能判完成;③_resume_after_scroll的"见TYPE图标进详情页"加not mains条件(主章节列表页有已完成知识点图标,不能误入详情页点EXIT空转)。
 实测:真实帧3个框全部progress=100%被排除;讲度/1OO%兜底判定对,50%不误判;全回归通过。
+
+### 记录已完成子章节(按进度)+修进度判定bug（2026-12-15 23:30）
+用户：点到已做完的子章节下拉框。需求：记录进度全100%的子章节,下次打开跳过(按进度不是掌握度)。
+修progress判定bug：旧_is_progress_100的text兜底"100% in text"会把"进度0%掌握度100%"误判成完成。改_progress_value只提取[进讲尽]度后面的数字,不被掌握度干扰。
+实现：models/infer加mastery字段(信息用,不参与判定);execution加_progress_value/_is_dd_progress_100/_record_mastered_sub/_is_sub_mastered,字段mastered_subs(切主章节清空);scan_children遇到已记录子章节直接ci++跳过不点;展开后下拉框全进度100%则记录。
+实测:进度0%掌握度100%不误判;讲度100%兜底对;全进度100%记入,有<100%不记;已记录子章节skip不点;全回归通过。
