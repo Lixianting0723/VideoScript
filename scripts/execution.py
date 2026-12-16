@@ -667,24 +667,24 @@ def execute(detected):
             _alog(f"点{ic.kind}(未学习) y={ic.center[1]:.0f}")
             return f"click {ic.kind} (未学习)"
         # 关键：视频点进去后状态是"学习中"(蓝字)，不是"未学习"，上面的todo抓不到。
-        # 这种情况绝不能当"没未学习项"划走退出——要进入TYPE_3视频等待流程。
+        # 只认明确的"学习中"蓝字才算在播放——不能用"时长栏存在"判断！
+        # 因为每个已完成的视频知识点下方也显示"相关片段"时长栏，用它会导致全完成后还进TYPE_3干等、永不EXIT。
         learning_blue = [o for o in objs if o.kind == "学习中"]
-        has_video_bar = [o for o in objs if getattr(o, "duration_sec", None)]
-        if learning_blue or has_video_bar:
+        if learning_blue:
+            bars_now = [o for o in objs if getattr(o, "duration_sec", None)]
             _AUTO["cur_type"] = "TYPE_3"
             _AUTO["progress"] = True
             _AUTO["video_waiting"] = False   # 让_process_knowledge重新初始化等待
-            _AUTO["wait_sec"] = None
+            _AUTO["wait_sec"] = bars_now[0].duration_sec if bars_now else None
             _AUTO["wait"] = 0
-            # 时长如果已经在画面里，先存下(通常延迟加载)
-            if has_video_bar:
-                _AUTO["wait_sec"] = has_video_bar[0].duration_sec
             _AUTO["phase"] = "learn_process"
-            _alog(f"learn_scan检测到学习中/视频栏,进TYPE_3等待(时长{_AUTO['wait_sec']})")
+            _alog(f"learn_scan检测到学习中,进TYPE_3等待(时长{_AUTO['wait_sec']})")
             return "enter TYPE_3 from learning state"
-        # 本页没有未学习的 → 按累计下滑次数判定划到底(不靠画面指纹，因详情页到底后微动会让指纹变化)
+
+        # 走到这里：没有"未学习"也没有"学习中" → 本页知识点都已完成(或没检测到未完成项)。
+        # 按累计下滑次数判定划到底(不靠画面指纹，详情到底后微动会让指纹变化)，划到底点EXIT。
+        # 这正是需求：learning绿 + 全部完成 + 划到底 → 点EXIT图标。
         if _AUTO["scroll_count"] >= MAX_NO_FIND:
-            # 划到底且全部完成 → 点EXIT一次
             if not _AUTO.get("learn_done"):
                 exits = [o for o in objs if o.kind == "EXIT"]
                 if exits:
