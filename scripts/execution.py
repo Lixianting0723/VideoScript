@@ -231,6 +231,8 @@ _AUTO = {
     "current_sub": None,    # 当前正在处理的子章节标题
     "mastered_subs": [],    # 已完成子章节标题(其下所有下拉框进度100%)，下次遇到跳过
     "scroll_sig_before": None,  # B方案：下滑前画面签名，用于事件驱动判断新画面是否到位
+    "last_icon_center": None,   # 刚点的TYPE图标坐标，TYPE_3未播放时重试点击用
+    "click_retry": 0,           # TYPE_3重试点击次数(防无限点)
 }
 
 WAIT_FRAMES = 2             # 点击后等待的OCR帧数（约2×0.5s=1s）
@@ -270,7 +272,8 @@ def reset_auto():
                  scroll_fp=None, more_count=0, wait_sec=None, play_start=None,
                  progress=False, learn_done=False, cur_type=None, video_waiting=False,
                  scroll_count=0, scroll_start=None, main_scroll_start=0, finding_more=False,
-                 done_subs=[], current_sub=None, mastered_subs=[], scroll_sig_before=None)
+                 done_subs=[], current_sub=None, mastered_subs=[], scroll_sig_before=None,
+                 last_icon_center=None, click_retry=0)
 
 
 def get_learning_state():
@@ -648,14 +651,16 @@ def execute(detected):
             ic, st, dur = todo[0]
             # 有未学习项要处理 → 说明还没到底，重置下滑计数
             _AUTO["scroll_count"] = 0
-            # 点图标中心，进入处理
+            # 点图标中心，进入处理；保存坐标供TYPE_3未播放时重试点击
             click_local(*ic.center)
             _AUTO["progress"] = True
             _AUTO["cur_type"] = ic.kind
+            _AUTO["last_icon_center"] = ic.center  # TYPE_3重试点用
             _AUTO["wait_sec"] = dur
             _AUTO["wait"] = 0
             _AUTO["play_start"] = time.time()
             _AUTO["video_waiting"] = False
+            _AUTO["click_retry"] = 0   # TYPE_3重试点计数
             _AUTO["phase"] = "learn_process"
             _alog(f"点{ic.kind}(未学习) y={ic.center[1]:.0f}")
             return f"click {ic.kind} (未学习)"
@@ -987,10 +992,11 @@ def _process_knowledge(objs):
         progress = False
 
     elif typ == "TYPE_3":
-        # 判断"正在学习中"(蓝字)：优先检测"学习中"特征，兜底用时长栏存在
+        # 判断"正在学习中"：只认明确的"学习中"蓝字。
+        # 不能用时长栏(bars)兜底——暂停时详情页也显示"相关片段 00:00-06:52"，会误判成在播→干等不点播放。
         learning_blue = [o for o in objs if o.kind == "学习中"]
         bars = [o for o in objs if getattr(o, "duration_sec", None)]
-        learning_now = bool(learning_blue) or bool(bars)
+        learning_now = bool(learning_blue)
         if learning_now and not _AUTO.get("video_waiting"):
             _AUTO["video_waiting"] = True
             _AUTO["play_start"] = time.time()
@@ -1016,8 +1022,23 @@ def _process_knowledge(objs):
                 if elapsed < dur + VIDEO_TAIL_SEC:
                     return f"TYPE_3 playing {elapsed:.0f}/{dur}s"
         else:
-            # 没检测到"正在学习中"：短等几帧跳过
-            if waited < WAIT_FRAMES:
+            # 没检测到"正在学习中"：视频可能没开始播(首次点击没命中)。
+            # 关键：重试点TYPE图标中心(用户确认点图标中心即可播放)，而不是干等或跳过。
+            center = _AUTO.get("last_icon_center")
+            retry = _AUTO.get("click_retry", 0)
+            # 用当前画面的同名TYPE_3图标更新坐标(页面滚动后位置会变)
+            icons_now = [o for o in objs if o.kind == "TYPE_3"]
+            if icons_now:
+                center = min(icons_now, key=lambda o: abs(o.center[1] - (center[1] if center else 0))).center
+            # 只补点1次：首次点击偶尔没命中，补一次即可；连点多次会把正在播放的视频点暂停。
+            if center and retry < 1:
+                click_local(*center)
+                _AUTO["click_retry"] = retry + 1
+                _AUTO["wait"] = 0
+                _alog(f"TYPE_3未播放,补点图标中心1次")
+                return f"TYPE_3 retry click icon ({retry+1})"
+            # 重试点尽仍未播放 → 短等几帧再判(避免误判)
+            if waited < WAIT_FRAMES * 3:
                 _AUTO["wait"] += 1
                 return f"TYPE_3 not learning, wait {waited}"
         progress = False
