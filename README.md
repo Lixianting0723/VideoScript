@@ -615,3 +615,10 @@ B方案：scroll_find改事件驱动——下滑前存scroll_sig_before,画面�
 用户回OCR主程序报：视频没等看完就退出,因为时长没第一时间加载。根因：TYPE_3检测"学习中"时若时长栏(相关片段00:00-06:52)还没被OCR读到,wait_sec=None,下一帧dur=None or 0→只等VIDEO_TAIL_SEC=5s就完成,视频根本没播完。
 修复：video_waiting=True但wait_sec=None时,不再用dur=0倒计时,而是持续尝试重读时长栏(bars出现就更新wait_sec);最多等VIDEO_MAX_WAIT=120s兜底防卡死。拿到时长后仍按"时长+VIDEO_TAIL_SEC缓冲"等。时长正则RE_SEGMENT_TIME实测标准格式00:00-06:52正确读出412s。
 实测:没时长不退出继续等;时长延迟加载被捕获;10/412s继续等;播完正常退;超时兜底不卡死。全回归通过。
+
+### 修视频没看完退出的真凶：learn_scan把"学习中"当没项划走（2026-12-16 13:25）
+用户给录屏(13-24-53.mp4)报还没修好。逐帧扒状态栏发现真流程：click progress box(dur=None)→enter detail→learn_scan显示"no todo,scroll#2/#3"→EXIT退出。根本没进TYPE_3!
+根因：视频点进去后状态是"学习中"(蓝字kind=学习中),而_knowledge_rows的todo只认KnowledgeStatus的"未学习",状态为None→todo空→当没未学习项划到底退出。之前的时长修复根本没被调用。
+修复：learn_scan在判定no todo划走之前,先检测"学习中"标记或时长栏,有则直接进TYPE_3等待流程(复用_process_knowledge),不划走。视频播完靠_process_knowledge的时长+缓冲逻辑。
+实测:见学习中/时长栏→进TYPE_3不退出;未学习项仍优先点;真空没项才正常划到底退出。全回归通过。
+教训同前：要顺着录屏里实际走的状态路径查,别只盯一个分支修。
