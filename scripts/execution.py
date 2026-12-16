@@ -233,6 +233,7 @@ _AUTO = {
     "scroll_sig_before": None,  # B方案：下滑前画面签名，用于事件驱动判断新画面是否到位
     "last_icon_center": None,   # 刚点的TYPE图标坐标，TYPE_3未播放时重试点击用
     "click_retry": 0,           # TYPE_3重试点击次数(防无限点)
+    "learning_gone_count": 0,   # TYPE_3"学习中"连续消失帧数(判断视频结束)
 }
 
 WAIT_FRAMES = 2             # 点击后等待的OCR帧数（约2×0.5s=1s）
@@ -243,6 +244,7 @@ MAIN_SCROLL_SEC = 0.3       # 主章节下滑后"事件驱动"等待：画面变
 SCROLL_MAX_WAIT = 1.5       # 下滑等待硬上限(秒)：防止画面一直判不变卡死
 VIDEO_TAIL_SEC = 5          # TYPE_3视频等完后的额外缓冲秒数(保守多等几秒)
 VIDEO_MAX_WAIT = 120        # 时长栏迟迟读不到时的最大等待(秒)，兜底防卡死(按最长视频估)
+LEARNING_GONE_FRAMES = 6    # "学习中"连续消失多少帧才认定视频结束(防OCR抖动误判提前退出)
 
 # 状态机组：learning=red走旧状态机(主章节遍历)，green走新状态机(详情页逐知识点)
 OLD_PHASES = ("idle", "scan_main", "wait_main_expand", "wait_main_close", "scan_children",
@@ -273,7 +275,7 @@ def reset_auto():
                  progress=False, learn_done=False, cur_type=None, video_waiting=False,
                  scroll_count=0, scroll_start=None, main_scroll_start=0, finding_more=False,
                  done_subs=[], current_sub=None, mastered_subs=[], scroll_sig_before=None,
-                 last_icon_center=None, click_retry=0)
+                 last_icon_center=None, click_retry=0, learning_gone_count=0)
 
 
 def get_learning_state():
@@ -997,30 +999,61 @@ def _process_knowledge(objs):
         learning_blue = [o for o in objs if o.kind == "学习中"]
         bars = [o for o in objs if getattr(o, "duration_sec", None)]
         learning_now = bool(learning_blue)
+        if learning_blue:
+            _AUTO["learning_gone_count"] = 0   # 看到学习中就重置消失计数
         if learning_now and not _AUTO.get("video_waiting"):
             _AUTO["video_waiting"] = True
             _AUTO["play_start"] = time.time()
             _AUTO["wait_sec"] = bars[0].duration_sec if bars else None
+            _AUTO["learning_gone_count"] = 0
             _alog(f"TYPE_3正在学习中,等时长{_AUTO['wait_sec']}s")
             return "TYPE_3 learning, start wait"
 
         if _AUTO.get("video_waiting"):
             dur = _AUTO.get("wait_sec")
-            if dur is None:
-                # 关键修复：时长栏还没加载出来(视频刚开始时OCR读不到"相关片段 00:00-xx:xx")。
-                # 此时绝不能用dur=0按5秒倒计时——会没看完就退出。
-                # 持续尝试重读时长栏；最多等VIDEO_MAX_WAIT秒兜底(防卡死)。
-                if bars:
-                    _AUTO["wait_sec"] = bars[0].duration_sec
-                    _alog(f"TYPE_3时长延迟加载:{_AUTO['wait_sec']}s(已等{elapsed:.0f}s)")
+            # 画面真实反馈优先（用户建议）：检测当前知识点是否变成"已完成" —— 最直接可靠。
+            # 视频看完后状态从"学习中"→"已完成"，用位置匹配确认是当前视频对应的那个。
+            from models import KnowledgeStatus
+            done_status = [o for o in objs if isinstance(o, KnowledgeStatus) and o.kind == "已完成"]
+            center = _AUTO.get("last_icon_center")
+            cur_done = False
+            if done_status and center:
+                # 只认图标下方0-130px的"已完成"(当前视频那行)，排除别的已完成知识点。
+                # 没坐标时绝不算——否则随便一个已完成知识点都会误判当前视频看完。
+                near = [s for s in done_status if 0 <= s.center[1] - center[1] < 130]
+                cur_done = bool(near)
+            prog_vals = [b.progress for b in bars if getattr(b, "progress", None) is not None]
+            if cur_done:
+                _alog("TYPE_3检测到已完成状态,视频看完")
+                progress = False
+            elif prog_vals and max(prog_vals) >= 100:
+                _alog("TYPE_3学习进度100%,视频看完")
+                progress = False
+            elif not learning_blue:
+                # "学习中"消失可能只是OCR抖动，需连续多帧消失才算结束(防误判提前退出)
+                gone = _AUTO.get("learning_gone_count", 0) + 1
+                _AUTO["learning_gone_count"] = gone
+                if gone >= LEARNING_GONE_FRAMES:
+                    _alog(f"TYPE_3学习中连续{gone}帧消失,视频结束")
+                    progress = False
+                else:
+                    return f"TYPE_3 learning gone {gone}/{LEARNING_GONE_FRAMES}"
+            elif dur is None:
+                # 时长还没读到：继续重读，最多VIDEO_MAX_WAIT兜底
+                if bars and any(getattr(b, "duration_sec", None) for b in bars):
+                    _AUTO["wait_sec"] = next(b.duration_sec for b in bars if b.duration_sec)
+                    _alog(f"TYPE_3时长延迟加载:{_AUTO['wait_sec']}s")
                     return "TYPE_3 duration loaded late"
                 if elapsed < VIDEO_MAX_WAIT:
                     return f"TYPE_3 waiting for duration {elapsed:.0f}s"
-                _alog(f"TYPE_3超时没读到时长,按兜底{VIDEO_TAIL_SEC}s完成")
+                _alog("TYPE_3超时没读到时长,完成")
+                progress = False
+            elif elapsed >= dur + VIDEO_TAIL_SEC:
+                # 时间兜底：超过时长+缓冲也完成(防进度/状态OCR一直读不到卡死)
+                _alog(f"TYPE_3超时{elapsed:.0f}s≥{dur}+{VIDEO_TAIL_SEC},完成")
+                progress = False
             else:
-                # 等视频时长 + 保守缓冲几秒,自动出结果,不点EXIT
-                if elapsed < dur + VIDEO_TAIL_SEC:
-                    return f"TYPE_3 playing {elapsed:.0f}/{dur}s"
+                return f"TYPE_3 playing {elapsed:.0f}/{dur}s (prog{max(prog_vals) if prog_vals else 0}%)"
         else:
             # 没检测到"正在学习中"：视频可能没开始播(首次点击没命中)。
             # 关键：重试点TYPE图标中心(用户确认点图标中心即可播放)，而不是干等或跳过。
