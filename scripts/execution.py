@@ -240,6 +240,7 @@ LEARN_SCROLL_SEC = 1        # 详情页(新状态机)每次下滑后等待秒数
 MAIN_SCROLL_SEC = 0.3       # 主章节下滑后"事件驱动"等待：画面变了立即走；这是没变化时的超时上限
 SCROLL_MAX_WAIT = 1.5       # 下滑等待硬上限(秒)：防止画面一直判不变卡死
 VIDEO_TAIL_SEC = 5          # TYPE_3视频等完后的额外缓冲秒数(保守多等几秒)
+VIDEO_MAX_WAIT = 120        # 时长栏迟迟读不到时的最大等待(秒)，兜底防卡死(按最长视频估)
 
 # 状态机组：learning=red走旧状态机(主章节遍历)，green走新状态机(详情页逐知识点)
 OLD_PHASES = ("idle", "scan_main", "wait_main_expand", "wait_main_close", "scan_children",
@@ -980,11 +981,24 @@ def _process_knowledge(objs):
             _AUTO["wait_sec"] = bars[0].duration_sec if bars else None
             _alog(f"TYPE_3正在学习中,等时长{_AUTO['wait_sec']}s")
             return "TYPE_3 learning, start wait"
+
         if _AUTO.get("video_waiting"):
-            dur = _AUTO.get("wait_sec") or 0
-            # 等视频时长 + 保守缓冲几秒,自动出结果,不点EXIT
-            if elapsed < dur + VIDEO_TAIL_SEC:
-                return f"TYPE_3 playing {elapsed:.0f}/{dur}s"
+            dur = _AUTO.get("wait_sec")
+            if dur is None:
+                # 关键修复：时长栏还没加载出来(视频刚开始时OCR读不到"相关片段 00:00-xx:xx")。
+                # 此时绝不能用dur=0按5秒倒计时——会没看完就退出。
+                # 持续尝试重读时长栏；最多等VIDEO_MAX_WAIT秒兜底(防卡死)。
+                if bars:
+                    _AUTO["wait_sec"] = bars[0].duration_sec
+                    _alog(f"TYPE_3时长延迟加载:{_AUTO['wait_sec']}s(已等{elapsed:.0f}s)")
+                    return "TYPE_3 duration loaded late"
+                if elapsed < VIDEO_MAX_WAIT:
+                    return f"TYPE_3 waiting for duration {elapsed:.0f}s"
+                _alog(f"TYPE_3超时没读到时长,按兜底{VIDEO_TAIL_SEC}s完成")
+            else:
+                # 等视频时长 + 保守缓冲几秒,自动出结果,不点EXIT
+                if elapsed < dur + VIDEO_TAIL_SEC:
+                    return f"TYPE_3 playing {elapsed:.0f}/{dur}s"
         else:
             # 没检测到"正在学习中"：短等几帧跳过
             if waited < WAIT_FRAMES:

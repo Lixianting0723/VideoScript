@@ -610,3 +610,8 @@ B方案：scroll_find改事件驱动——下滑前存scroll_sig_before,画面�
 用户：主章节已完成(knowledge_points-completed=0)就关掉它。
 实现：加_close_if_open(obj)(明确expanded=True才点三角折叠,与_open_if_closed对称);scan_main的remaining==0分支先_close_if_open(m),若折叠了则进wait_main_close等WAIT_FRAMES帧再回scan_main,已收起则直接mi++跳过。wait_main_close加入OLD_PHASES。
 实测:已完成且展开→点三角1次进wait_main_close;已收起→直接跳过不点;等待后回scan_main;未完成章节不折叠。全回归通过。
+
+### 修TYPE_3视频没看完就退出（2026-12-16 08:14）
+用户回OCR主程序报：视频没等看完就退出,因为时长没第一时间加载。根因：TYPE_3检测"学习中"时若时长栏(相关片段00:00-06:52)还没被OCR读到,wait_sec=None,下一帧dur=None or 0→只等VIDEO_TAIL_SEC=5s就完成,视频根本没播完。
+修复：video_waiting=True但wait_sec=None时,不再用dur=0倒计时,而是持续尝试重读时长栏(bars出现就更新wait_sec);最多等VIDEO_MAX_WAIT=120s兜底防卡死。拿到时长后仍按"时长+VIDEO_TAIL_SEC缓冲"等。时长正则RE_SEGMENT_TIME实测标准格式00:00-06:52正确读出412s。
+实测:没时长不退出继续等;时长延迟加载被捕获;10/412s继续等;播完正常退;超时兜底不卡死。全回归通过。
